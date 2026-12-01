@@ -1,10 +1,10 @@
 import {LODGE_COST,freeformLodges,selectedLodge,lodgeOpeningError,openLodge,reconcileLodges,setLodgeLevel} from './freeform.js';
-import {developmentXP,hospitalityXP,levelGains,unlocked,skillLevel} from './skills.js?v=cabin-lighting-1';
+import {developmentXP,hospitalityXP,levelGains,unlocked,skillLevel} from './skills.js?v=guest-visits-1';
 import {createSkillsView} from './skills-view.js';
-import {businessSummary,upgradeQuote,upgradeBusiness,upgradeError,businessTier,settleIncome} from './businesses.js?v=cabin-lighting-1';
+import {businessSummary,upgradeQuote,upgradeBusiness,upgradeError,businessTier,settleIncome} from './businesses.js?v=guest-visits-1';
 import {ECONOMY,transactGold,removalRefund,renovationCost,advanceIncome} from './economy.js';
-import {renovateCabin,emptyWorld,validateWorld,buildingAt,BLUEPRINTS,CABIN,GUEST_WING,withGuestWing,additionQuote,withCabinAddition,SHOP,CAFE,SAUNA,placementError,cabinOccupancy,navigationBlocks,footprint,localCell} from './blueprints.js?v=cabin-lighting-1';
-import {createCabinView} from './cabin-view.js?v=cabin-lighting-1';
+import {renovateCabin,emptyWorld,validateWorld,buildingAt,BLUEPRINTS,CABIN,GUEST_WING,withGuestWing,additionQuote,withCabinAddition,SHOP,CAFE,SAUNA,placementError,cabinOccupancy,navigationBlocks,footprint,localCell} from './blueprints.js?v=guest-visits-1';
+import {createCabinView} from './cabin-view.js?v=guest-visits-1';
 import {createAccounts} from './accounts.js';
 import {createCloudSync,supabaseRemote} from './cloud-sync.js';
 import {createVillageStore} from './village-store.js';
@@ -15,13 +15,13 @@ import {OrbitControls} from './vendor/OrbitControls.js';
 import {waterKey,waterEdit} from './water.js';
 import {createWaterView} from './water-view.js';
 import {pathLinks,dockOpen,pathOutline} from './navigation.js';
-import {createVillagers} from './villagers.js';
+import {createVillagers} from './villagers.js?v=guest-visits-1';
 import {LIMIT, key, directions, normalize, cottageCount, canPlace, removeBlock, archAxis, roofPlan, architecturePlan, assignRole, upgradeCamp, campsitePlan, lookoutPlan, entrancePlan, joinedRoofHeight, deckCoverPlan, porchFinishPlan, campFacing} from './town.js?v=freeform-lodge-1';
 
 const $=s=>document.querySelector(s);
 const canvas=$('#world');
 const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setPixelRatio(Math.min(devicePixelRatio,matchMedia('(pointer: coarse)').matches?1.5:2));
 renderer.shadowMap.enabled=true;
 renderer.shadowMap.autoUpdate=false;
 renderer.shadowMap.type=THREE.PCFSoftShadowMap;
@@ -55,8 +55,6 @@ function clear(group){group.traverse(o=>{if(o.isMesh)o.geometry.dispose();});gro
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(170,170),material('#b9cba6'));
 ground.rotation.x=-Math.PI/2;ground.position.y=-.055;ground.receiveShadow=true;scene.add(ground);
 const clearing=new THREE.Group();scene.add(clearing);
-for(let x=-LIMIT;x<=LIMIT;x++)for(let z=-LIMIT;z<=LIMIT;z++)box(clearing,.99,.05,.99,x,-.025,z,((x+z)%2===0)?'#b9cb9e':'#b5c89b');
-clearing.children.forEach(tile=>tile.castShadow=false);
 const rand=(x,z)=>(Math.sin(x*127.1+z*311.7)*43758.5453)%1/2+.5;
 const treeHeights={pine:2.5,larch:2.7,birch:2.35,redwood:3.8};
 function tree(parent,x,z,scale=1,species='pine'){
@@ -104,6 +102,21 @@ for(let x=-22;x<=22;x+=2)for(let z=-22;z<=22;z+=2){
  const rock=new THREE.Mesh(borderRockGeometry,material(h>2?'#929589':'#9da28c'));rock.name='border-boulder';
  rock.position.set(xx,h+size*.3,zz);rock.scale.set(size*1.25,size*.8,size);rock.rotation.set(.15,rand(z+3,x)*Math.PI,.12);rock.castShadow=true;rock.receiveShadow=true;forest.add(rock);
 }
+// Batch immutable scenery by material and spatial cell; preserve normals, UVs and vertex colors.
+function batchStatic(root,chunkSize=Infinity){
+ root.updateMatrixWorld(true);const inverse=root.matrixWorld.clone().invert(),buckets=new Map(),old=new Set();
+ root.traverse(mesh=>{if(!mesh.isMesh)return;const p=mesh.getWorldPosition(new THREE.Vector3()),cell=Number.isFinite(chunkSize)?`${Math.floor(p.x/chunkSize)},${Math.floor(p.z/chunkSize)}`:'all';
+ const key=`${mesh.material.uuid}/${mesh.castShadow}/${mesh.receiveShadow}/${cell}`;const list=buckets.get(key)||[];list.push(mesh);buckets.set(key,list);});
+ const merged=[];
+ for(const meshes of buckets.values()){
+  const attributes={};for(const mesh of meshes){const geo=mesh.geometry.index?mesh.geometry.toNonIndexed():mesh.geometry.clone();geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse,mesh.matrixWorld));
+   for(const [name,a]of Object.entries(geo.attributes)){const target=attributes[name]||(attributes[name]={size:a.itemSize,values:[]});for(const value of a.array)target.values.push(value);}geo.dispose();old.add(mesh.geometry);}
+  const geo=new THREE.BufferGeometry();for(const [name,a]of Object.entries(attributes))geo.setAttribute(name,new THREE.Float32BufferAttribute(a.values,a.size));geo.computeBoundingSphere();
+  const mesh=new THREE.Mesh(geo,meshes[0].material);mesh.castShadow=meshes[0].castShadow;mesh.receiveShadow=meshes[0].receiveShadow;mesh.userData={...meshes[0].userData};merged.push(mesh);
+ }
+ root.clear();for(const mesh of merged)root.add(mesh);for(const geo of old)geo.dispose();
+}
+batchStatic(forest,8);
 const villageStorage={getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value)};
 const saveNamespace='stillwater-2-beta-v1';
 const worldStoreOptions={validate:validateWorld,empty:emptyWorld,migrate:false};
@@ -154,7 +167,8 @@ function updateEconomyUI(){
   const row=report.rows.find(r=>r.id===original.id),quote=upgradeQuote(original);
   $('#business-summary').textContent=`Tier ${row.level}/${row.kind==='sauna'?5:3} · ${row.shop?'Customers':'Guests'} ${row.shop?row.customers:row.guests}/${row.capacity} · +${row.income*perMinute} Gold/min`;
   $('#business-description').textContent=row.shop?`Serving ${row.lodgings} nearby lodging${row.lodgings===1?'':'s'}. Each guest can visit one shop, one café and one sauna.`:`${row.guests} guests staying in ${row.capacity} beds. Settlement demand: ${report.demand}.`;
-  $('#business-hint').textContent=row.hint;
+  const access=villagers.visitAccess.get(row.id);
+  $('#business-hint').textContent=row.shop?(row.customers===0?'No guests yet. Add occupied lodging within 6 tiles.':`Serving ${row.customers} guest${row.customers===1?'':'s'}. ${access&&access.reachableGuests<row.customers?'Some entrances have no walking route. Clear obstacles or connect paths to see visits; earnings are unchanged.':row.customers>=row.capacity?'At capacity — upgrade to welcome more guests.':'More occupied lodging nearby can bring additional guests.'}`):row.hint;
   $('#business-upgrade').textContent=!quote?'Fully upgraded':`${quote.name} · ${quote.cost} Gold`;
   $('#business-upgrade').disabled=!quote||!!renovationDraft||!!upgradeError(original,skillProgress)||!!fundsError(quote.cost);
   $('#business-upgrade-note').textContent=!quote?'Fully upgraded. Appearance renovations keep every functional benefit.':renovationDraft?'Confirm or cancel the renovation first.':`${upgradeError(original,skillProgress)||fundsError(quote.cost)||'Ready to upgrade.'} ${quote.visual} Capacity ${row.capacity} → ${quote.capacity} · ${businessTier(original).rate*perMinute} → ${quote.rate*perMinute} Gold/min per ${row.shop?'customer':'guest'}. Demand still applies.`;
@@ -218,7 +232,7 @@ function save(data=currentVillageData()){
  catch(error){villageMessage(error.message+' Keep this tab open and export your village.');return false;}
 }
 
-function updateUI(){const n=cottageCount(blocks);peak=Math.max(peak,n);const next=milestones.find(m=>peak<m.n);$('#population').textContent=`${(peak>=3?n*2:0)+Object.values(blocks).filter(b=>b.type==='camp').length*2} villagers`;$('#next-title').textContent=next?.name||'Room to keep growing';$('#progress-number').textContent=next?`${n} / ${next.n}`:`${n} cottages`;$('#progress').style.width=`${next?Math.min(100,n/next.n*100):100}%`;$('#next-description').textContent=next?`Grow to ${next.n} cottage plots to make your next discovery.`:'All discoveries unlocked. Make this clearing your own.';$('#discovery-count').textContent=`${milestones.filter(m=>peak>=m.n).length} / 4`;$('#journal').innerHTML=milestones.map(m=>`<div>${peak>=m.n?'✦':'○'} ${m.n} cottages · ${m.name}</div>`).join('');for(const [id,values]of Object.entries({wood:{birch:6,cedar:12},roof:{clay:9,slate:12}}))for(const option of $(`#${id}`).options)if(values[option.value])option.disabled=peak<values[option.value];$('#undo').disabled=!history.length;updateEconomyUI();syncFreeformPanel();updateSkillsUI();}
+function updateUI(){const n=cottageCount(blocks);peak=Math.max(peak,n);const next=milestones.find(m=>peak<m.n);$('#population').textContent=cabins.length?`${currentBusiness().guests} staying guests`:`${(peak>=3?n*2:0)+Object.values(blocks).filter(b=>b.type==='camp').length*2} villagers`;$('#next-title').textContent=next?.name||'Room to keep growing';$('#progress-number').textContent=next?`${n} / ${next.n}`:`${n} cottages`;$('#progress').style.width=`${next?Math.min(100,n/next.n*100):100}%`;$('#next-description').textContent=next?`Grow to ${next.n} cottage plots to make your next discovery.`:'All discoveries unlocked. Make this clearing your own.';$('#discovery-count').textContent=`${milestones.filter(m=>peak>=m.n).length} / 4`;$('#journal').innerHTML=milestones.map(m=>`<div>${peak>=m.n?'✦':'○'} ${m.n} cottages · ${m.name}</div>`).join('');for(const [id,values]of Object.entries({wood:{birch:6,cedar:12},roof:{clay:9,slate:12}}))for(const option of $(`#${id}`).options)if(values[option.value])option.disabled=peak<values[option.value];$('#undo').disabled=!history.length;updateEconomyUI();syncFreeformPanel();updateSkillsUI();}
 const ghost=new THREE.Mesh(new THREE.BoxGeometry(1.01,.96,1.01),new THREE.MeshBasicMaterial({color:'#fff5bf',transparent:true,opacity:.28,depthWrite:false}));ghost.visible=false;scene.add(ghost);
 const invisible=new THREE.MeshBasicMaterial({visible:false});
 const timber={oak:'#c6a171',birch:'#ded4b3',cedar:'#b77d61'};
@@ -702,10 +716,13 @@ function pathTile(parent,x,z){
 
 let terrainAction='raise';
 function terrainMode(){return tool==='terrain'?terrainAction:null;}
+let terrainSignature=null;
 function rebuildTerrain(){
+ const signature=JSON.stringify(terrain);if(signature===terrainSignature)return;terrainSignature=signature;
  clear(clearing);
  for(let x=-LIMIT-1;x<=LIMIT+1;x++)for(let z=-LIMIT-1;z<=LIMIT+1;z++){
-  const geo=new THREE.PlaneGeometry(1,1,8,8);geo.rotateX(-Math.PI/2);const pos=geo.attributes.position,colors=[];
+  const subdivisions=Object.keys(terrain).length?8:1;
+  const geo=new THREE.PlaneGeometry(1,1,subdivisions,subdivisions);geo.rotateX(-Math.PI/2);const pos=geo.attributes.position,colors=[];
   for(let i=0;i<pos.count;i++){
    const a=x+pos.getX(i),c=z+pos.getZ(i),h=terrainHeight(terrain,a,c);pos.setY(i,h-.015);
    const slope=Math.hypot(terrainHeight(terrain,a+.05,c)-terrainHeight(terrain,a-.05,c),terrainHeight(terrain,a,c+.05)-terrainHeight(terrain,a,c-.05))/.1;
@@ -714,6 +731,7 @@ function rebuildTerrain(){
   geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geo.computeVertexNormals();
   const mesh=new THREE.Mesh(geo,terrainMaterial);mesh.position.set(x,0,z);mesh.receiveShadow=true;mesh.userData.terrain=true;clearing.add(mesh);
  }
+ batchStatic(clearing,4);
 }
 const terrainMaterial=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1});
 function drapePath(root){
@@ -907,7 +925,8 @@ function rebuild(){
   pickTargets=[...cabinTargets,...targets,...clearing.children,ground];
   buildings.updateMatrixWorld(true);clearing.updateMatrixWorld(true);
   sound.setWorld([...Object.entries(water).map(([k,kind])=>{const [x,z]=k.split(',').map(Number);return {x,y:0,z,kind};}),...Object.entries(blocks).filter(([,b])=>b.type==='campProp'&&b.kind==='fire').map(([k])=>{const [x,y,z]=k.split(',').map(Number);return {x,y:y+terrainHeight(terrain,x,z),z,kind:'fire'};})]);
-  villagers.rebuild(navigationBlocks(blocks,cabins),water,peak>=3,terrain);
+  villagers.rebuild(navigationBlocks(blocks,cabins),water,peak>=3,terrain,currentBusiness(),blocks);
+  updateEconomyUI();
 }
 function commit(next,nextWater=water,nextTerrain=terrain,nextCabins=cabins,goldDelta=0){
  if(!checkpointIncome())return false;
@@ -1454,9 +1473,12 @@ addEventListener('focus',checkpointIncome);addEventListener('pageshow',checkpoin
 document.addEventListener('visibilitychange',checkpointIncome);
 document.addEventListener('pointerdown',e=>{if(!$('#appeal-details').contains(e.target))$('#appeal-details').open=false;});
 if(villages.error)notify('Saved villages need recovery. Open Villages to export a copy; the original save has not been replaced.');
-renderer.setAnimationLoop(t=>{
+let lastRenderTime=-Infinity;
+function renderFrame(t){
+  if(document.hidden)return;const elapsed=t-lastRenderTime;if(elapsed<1000/60)return;lastRenderTime=Number.isFinite(elapsed)?t-elapsed%(1000/60):t;
   controls.update();waterView.animate(t,reducedMotion.matches);
   villagers.animate(t,reducedMotion.matches);
   for(const [i,flame]of campFlames.entries())flame.scale.y=reducedMotion.matches?1:1+.13*Math.sin(t*.006+i*2.3);
   renderer.render(scene,camera);
-});
+}
+renderer.setAnimationLoop(renderFrame);

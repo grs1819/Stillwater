@@ -75,3 +75,26 @@ export function pathOutline(blocks,x,z){
   }
   return points;
 }
+
+// Visual trips mirror the existing customer allocation; they never award Gold or XP.
+// Compute routes after world edits, then reuse them for repeated visits.
+export function planGuestVisits(nodes,report,limit=12){
+ const homes=report.rows.filter(r=>!r.shop&&r.guests>0&&r.door).sort((a,b)=>a.id.localeCompare(b.id));
+ const trips=new Map(),access=new Map();
+ for(const business of report.rows.filter(r=>r.shop)){
+  let reachableGuests=0;const destination=business.door&&waterKey(...business.door);
+  for(const source of business.serves||[]){const home=homes.find(h=>h.id===source.homeId);if(!home)continue;
+   const start=waterKey(...home.door),route=findRoute(nodes,start,destination);
+   if(route.length){reachableGuests+=source.count;const list=trips.get(home.id)||[];list.push({businessId:business.id,kind:business.kind,count:source.count,facing:Math.atan2(business.pos[0]-business.door[0],business.pos[1]-business.door[1]),route});trips.set(home.id,list);}
+  }
+  access.set(business.id,{reachableGuests,customers:business.customers});
+ }
+ const guests=[];
+ for(let round=0;guests.length<limit&&round<Math.max(0,...homes.map(h=>h.guests));round++)for(const home of homes){
+  if(guests.length>=limit)break;const start=waterKey(...home.door);
+  if(round>=home.guests||!nodes.has(start))continue;
+  const visits=(trips.get(home.id)||[]).filter(t=>round<t.count);
+  if(visits.length)guests.push({homeId:home.id,home:start,visits});
+ }
+ return {guests,access};
+}
