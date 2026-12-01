@@ -1,6 +1,6 @@
 import {terrainHeight} from './terrain.js';
 import * as THREE from 'three';
-import {buildNavigation,reachable,findRoute} from './navigation.js';
+import {buildNavigation,reachable,findRoute,planGuestVisits} from './navigation.js?v=guest-visits-1';
 import {waterKey} from './water.js';
 
 export function createVillagers(scene,material){
@@ -50,12 +50,21 @@ export function createVillagers(scene,material){
     const fishingRod=new THREE.Mesh(geometries.limb,material('#795b39'));fishingRod.scale.set(.009,.65,.009);fishingRod.position.set(.08,.38,.24);fishingRod.rotation.x=.85;fishingRod.visible=false;figure.add(fishingRod);
     return {root,figure,arms,legs,wheels,cranks,pedalLegs,bike,rod:fishingRod};
   }
-  let groundTerrain={};
-  function rebuild(blocks,water,unlocked,terrain={}){
+  let groundTerrain={},visitAccess=new Map(),routeCache=new Map(),components=new Map();
+  function cachedRoute(graph,start,end){const key=`${graph===bikeGraph?1:0}/${start}/${end}`;if(!routeCache.has(key)){if(routeCache.size>=256)routeCache.clear();routeCache.set(key,findRoute(graph,start,end));}return routeCache.get(key);}
+
+  function rebuild(blocks,water,unlocked,terrain={},report={rows:[]},originalBlocks=blocks){
     groundTerrain=terrain;
     // Geometry and materials are shared; rebuilding removes instances only.
     group.clear();agents=[];lastTime=null;
     walkGraph=buildNavigation(blocks,water,false,terrain);bikeGraph=buildNavigation(blocks,water,true,terrain);
+    routeCache.clear();components=new Map();
+    for(const id of walkGraph.keys())if(!components.has(id)){const component=id;for(const node of reachable(walkGraph,id,Infinity))components.set(node,component);}
+    const plan=planGuestVisits(walkGraph,report);visitAccess=plan.access;
+    for(const [index,trip]of plan.guests.entries()){
+     const a={...person(index,false),...trip,id:trip.home,graph:walkGraph,index,route:[],progress:0,phase:index*1.7,pause:index*.35,choices:0,visitIndex:0,returning:false,guest:true,state:'home'};
+     const node=walkGraph.get(a.id);a.root.position.set(node.x,node.y,node.z);agents.push(a);
+    }
     attractions=[];fishingSpots=new Map();
     for(const [k,block]of Object.entries(blocks)){
       const [x,y,z]=k.split(',').map(Number);if(y!==0||(!(block.type==='campProp'&&['fire','table'].includes(block.kind))&&(!block.role||block.role==='home')))continue;
@@ -68,8 +77,8 @@ export function createVillagers(scene,material){
     }
     attractions=[...new Set(attractions)];
     if(!unlocked&&!Object.values(blocks).some(b=>b.type==='camp'))return;
-    const homes=Object.keys(blocks).filter(k=>(blocks[k].type==='camp'||unlocked&&blocks[k].type==='house')&&Number(k.split(',')[1])===0);
-    homes.slice(0,12).forEach((k,i)=>{
+    const homes=Object.keys(originalBlocks).filter(k=>(originalBlocks[k].type==='camp'||unlocked&&originalBlocks[k].type==='house')&&Number(k.split(',')[1])===0);
+    homes.slice(0,Math.floor((24-agents.length)/2)).forEach((k,i)=>{
       const [x,,z]=k.split(',').map(Number);
       const starts=[[x,z+1],[x+1,z],[x-1,z],[x,z-1]].map(p=>waterKey(...p)).filter(id=>walkGraph.has(id));
       if(!starts.length)return;
@@ -97,12 +106,17 @@ export function createVillagers(scene,material){
     for(const a of agents){
       if(a.pause>0){a.pause-=dt;if(!a.bike){const shore=fishingSpots.get(a.id);a.rod.visible=!!shore;a.legs.forEach(l=>l.rotation.x=0);a.arms.forEach(l=>l.rotation.x=shore?-1:0);a.figure.position.y=0;if(shore)a.root.rotation.y=Math.atan2(shore[0],shore[1]);}continue;}
       a.rod.visible=false;
+      if(!a.route.length&&a.guest){
+        const visit=a.visits[a.visitIndex%a.visits.length];
+        a.route=(a.returning?[...visit.route].reverse():visit.route).slice(1);a.state=a.returning?'returning':'walking';
+        if(!a.route.length){a.pause=5;a.returning=!a.returning;if(!a.returning)a.visitIndex++;continue;}
+      }
       if(!a.route.length){
         const choices=reachable(a.graph,a.id,a.bike?40:6).filter(id=>id!==a.id);
         if(!choices.length)continue;
-        const visits=a.bike?[]:attractions.filter(id=>id!==a.id&&a.graph.has(id)&&findRoute(a.graph,a.id,id).length);
+        const visits=a.bike?[]:attractions.filter(id=>id!==a.id&&components.get(id)===components.get(a.id));
         const options=a.bike?choices.slice(-Math.max(1,Math.ceil(choices.length/3))):visits.length&&a.choices%2===0?visits:choices;
-        const destination=options[(a.index*7+a.choices++*11)%options.length];a.route=findRoute(a.graph,a.id,destination).slice(1);
+        const destination=options[(a.index*7+a.choices++*11)%options.length];a.route=cachedRoute(a.graph,a.id,destination).slice(1);
       }
       if(!a.route.length)continue;
       const start=a.graph.get(a.id),end=a.graph.get(a.route[0]);
@@ -121,8 +135,8 @@ export function createVillagers(scene,material){
         a.arms.forEach((arm,i)=>arm.rotation.x=-Math.sin(a.phase+i*Math.PI)*.28);
         a.figure.position.y=Math.abs(Math.sin(a.phase))*.012;
       }
-      if(a.progress>=1){a.id=a.route.shift();a.progress=0;if(!a.route.length)a.pause=attractions.includes(a.id)?4+(a.index%3):a.bike?.25:.7+(a.index%3)*.5;}
+      if(a.progress>=1){a.id=a.route.shift();a.progress=0;if(!a.route.length){if(a.guest){a.state=a.returning?'home':'visiting';if(!a.returning)a.root.rotation.y=a.visits[a.visitIndex%a.visits.length].facing;a.pause=a.returning?3:7+(a.index%3);a.returning=!a.returning;if(!a.returning)a.visitIndex++;}else a.pause=attractions.includes(a.id)?4+(a.index%3):a.bike?.25:.7+(a.index%3)*.5;}}
     }
   }
-  return {group,rebuild,animate,get agents(){return agents;}};
+  return {group,rebuild,animate,get visitAccess(){return visitAccess;},get agents(){return agents;}};
 }

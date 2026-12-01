@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {EXTERIORS,FINISHES,DESIGNS,SHOP,CAFE,SAUNA} from './blueprints.js?v=cabin-lighting-1';
+import {EXTERIORS,FINISHES,DESIGNS,SHOP,CAFE,SAUNA} from './blueprints.js?v=guest-visits-1';
 // Reuse the game's timber beams, cached materials, roofing finishes and details.
 export function createCabinView({box,beam,material,roofingMaterial,roofDetails},preview=false){
  const group=new THREE.Group(),cache=new Map();

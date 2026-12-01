@@ -42,13 +42,13 @@ try{
  await held(-2,0,0);await page.locator('#touch-undo').tap();assert.equal(await count(),1);
  await send('touchStart',[pt(1,190,420)]);await send('touchCancel',[]);await page.waitForTimeout(650);await noMenu();assert.equal(await count(),1);
  // Other selected tools also apply immediately, using existing edit rules.
- await held(0,.5,0);await page.locator('#touch-build').tap();await page.locator('#building-role').selectOption('cafe');await page.locator('#purpose-back').tap();await page.locator('#dock-toggle').tap();assert.equal(await page.evaluate(()=>probe.read().blocks['0,0,0'].role),'cafe');
+ await held(0,.5,0);await page.locator('#touch-build').tap();await page.locator('#building-role').selectOption('cafe');await page.locator('#purpose-back').tap();await page.locator('button[data-panel=build]').tap();assert.equal(await page.evaluate(()=>probe.read().blocks['0,0,0'].role),'cafe');
  await page.evaluate(()=>probe.selectTool('terrain'));await tap(-4,0,0);assert.equal(await page.evaluate(()=>probe.read().terrain['-4,0']),1);
  await page.evaluate(()=>probe.selectTool('water'));await tap(-2,0,2);assert(await page.evaluate(()=>!!probe.read().water['-2,2']));
  await page.evaluate(()=>probe.selectTool('house'));await tap(-2,0,-2);assert.equal(await count(),2);await noMenu();
  await page.reload();await page.waitForFunction(()=>window.probe);assert.equal(await count(),2);assert(await page.evaluate(()=>!!probe.read().water['-2,2']));await noMenu();
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
- await page.locator('#dock-toggle').tap();await page.locator('[data-tool=camp]').tap();assert(await page.locator('#camp-options').isVisible());await page.locator('#dock-toggle').tap();
+ await page.locator('button[data-panel=build]').tap();await page.locator('[data-tool=camp]').tap();assert(await page.locator('#camp-options').isVisible());await page.locator('button[data-panel=build]').tap();
  // Desktop clicks remain immediate, including right-click removal.
  await page.evaluate(()=>probe.selectTool('house'));const p=await target(-3,0,-2);await page.mouse.click(p.x,p.y);assert.equal(await count(),3);await noMenu();
  const roof=await target(-3,.5,-2);await page.mouse.click(roof.x,roof.y,{button:'right'});assert.equal(await count(),2);

@@ -1,5 +1,5 @@
 import {freeformLodges} from './freeform.js';
-import {initialSkills,normalizeSkills} from './skills.js?v=cabin-lighting-1';
+import {initialSkills,normalizeSkills} from './skills.js?v=guest-visits-1';
 import {ECONOMY,initialEconomy,normalizeEconomy,validatePaidGold} from './economy.js';
 import {LIMIT,key,normalize} from './town.js?v=freeform-lodge-1';
 import {levelSite,terrainLevel} from './terrain.js';
